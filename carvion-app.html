@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#08080A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Carvion" />
+  <title>Carvion Detailing Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body { background-color: #08080A; color: #FFFFFF; margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    @media print {
+      @page { size: A4 portrait; margin: 12mm; }
+      body { background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-[#08080A] text-white antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // ========================================================================
+    // FIREBASE KONFIGURACE (projekt: carvion-app)
+    // ========================================================================
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBIki4g_hC_dKkSSgf3J1y32GwWyakC-3w",
+      authDomain: "carvion-app.firebaseapp.com",
+      projectId: "carvion-app",
+      storageBucket: "carvion-app.firebasestorage.app",
+      messagingSenderId: "427449675237",
+      appId: "1:427449675237:web:2038d6cb0e501875bf530c"
+    };
+
+    let db = null;
+    try {
+      if (!firebase.apps.length) {
+        firebase.initializeApp(FIREBASE_CONFIG);
+      }
+      db = firebase.firestore();
+    } catch (err) {
+      console.error("Firebase init error:", err);
+    }
+
+    // ========================================================================
+    // TÝMOVÉ ÚČTY & CENÍK CARVION DETAILING
+    // ========================================================================
+    const DEFAULT_USERS = [
+      { username: 'farotrockel', password: 'rotrockel23', name: 'František Rotröckel', role: 'founder' },
+      { username: 'jorotrockel', password: 'rotrockel34', name: 'Jo. Rotröckel', role: 'member' },
+      { username: 'jarotrockel', password: 'rotrockel78', name: 'Ja. Rotröckel', role: 'member' },
+      { username: 'harotrockel', password: 'rotrockelova26', name: 'Ha. Rotröckelová', role: 'member' }
+    ];
+
+    const BASE_PACKAGES = [
+      { id: 'none', name: 'Bez základního balíčku (pouze doplňky)', price: 0, duration: 'dle rozsahu' },
+      { id: 'basic', name: 'BASIC — Základní balíček', price: 1600, duration: '~4 hod' },
+      { id: 'exclusive', name: 'EXCLUSIVE — Prémiový balíček', price: 2899, duration: '8+ hod' }
+    ];
+
+    const ADDON_SERVICES = [
+      { id: 'motor', name: 'Mytí motorového prostoru (bez záruky)', unitPrice: 650, unitLabel: 'úkon', step: 1 },
+      { id: 'zadveri', name: 'Mytí (pára) zádveří', unitPrice: 600, unitLabel: 'úkon', step: 1 },
+      { id: 'tesneni', name: 'Ochrana a ošetření těsnění', unitPrice: 400, unitLabel: 'úkon', step: 1 },
+      { id: 'asfalt', name: 'Odstranění asfaltových skvrn z vozu', unitPrice: 10, unitLabel: 'min', step: 5 },
+      { id: 'koberecky_guma', name: 'Mytí a konzervace gumových koberečků', unitPrice: 69, unitLabel: 'ks', step: 1 },
+      { id: 'koberecky_textil', name: 'Čištění – tepování textilních koberečků', unitPrice: 99, unitLabel: 'ks', step: 1 },
+      { id: 'pneu', name: 'Impregnace pneumatik', unitPrice: 29, unitLabel: 'ks', step: 1 },
+      { id: 'autosedacka', name: 'Tepování dětské autosedačky', unitPrice: 350, unitLabel: 'ks', step: 1 },
+      { id: 'sedadlo', name: 'Tepování sedadla (zvlášť)', unitPrice: 450, unitLabel: 'ks', step: 1 },
+      { id: 'podsedak', name: 'Tepování podsedáku (zvlášť)', unitPrice: 300, unitLabel: 'ks', step: 1 },
+      { id: 'tepovani_navic', name: 'Tepování nad rámec 3h', unitPrice: 350, unitLabel: 'hod', step: 1 }
+    ];
+
+    const CATEGORIES = [
+      '1. Předmytí a exteriér',
+      '2. Kola a pneumatiky',
+      '3. Interiér a kůže',
+      '4. Leštění a ochrany'
+    ];
+
+    const CarvionLogo = ({ className = "w-9 h-9" }) => (
+      <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
+        <path d="M32 14H66C76 14 84 22 84 32V52L70 66V33C70 29.5 67.5 27 64 27H34L20 41V26L32 14Z" fill="#FFFFFF" />
+        <path d="M68 86H34C24 86 16 78 16 68V48L30 34V67C30 70.5 32.5 73 36 73H66L80 59V74L68 86Z" fill="#FFFFFF" />
+        <path d="M62 35L35 50L62 65V56L49 50L62 44V35Z" fill="#FFFFFF" />
+      </svg>
+    );
+
+    const SESSION_KEY = 'carvion_session_perm_v3';
+    const LOCAL_CACHE_KEY = 'carvion_shared_cache_v3';
+
+    function savePermanentSession(username) {
+      try { localStorage.setItem(SESSION_KEY, username); } catch {}
+      try { sessionStorage.setItem(SESSION_KEY, username); } catch {}
+      try { window.name = `CARVION_USER:${username}`; } catch {}
+      try { document.cookie = `${SESSION_KEY}=${encodeURIComponent(username)}; path=/; max-age=31536000; SameSite=Lax`; } catch {}
+    }
+
+    function loadPermanentSession() {
+      try { const ls = localStorage.getItem(SESSION_KEY); if (ls) return ls; } catch {}
+      try { const ss = sessionStorage.getItem(SESSION_KEY); if (ss) return ss; } catch {}
+      try { if (window.name && window.name.startsWith('CARVION_USER:')) return window.name.replace('CARVION_USER:', ''); } catch {}
+      try {
+        const match = document.cookie.match(new RegExp('(^| )' + SESSION_KEY + '=([^;]+)'));
+        if (match) return decodeURIComponent(match[2]);
+      } catch {}
+      return null;
+    }
+
+    function clearPermanentSession() {
+      try { localStorage.removeItem(SESSION_KEY); } catch {}
+      try { sessionStorage.removeItem(SESSION_KEY); } catch {}
+      try { window.name = ''; } catch {}
+      try { document.cookie = `${SESSION_KEY}=; path=/; max-age=0`; } catch {}
+    }
+
+    function detectPlatform() {
+      if (typeof navigator === 'undefined') return { os: 'PC', isMobile: false, label: 'PC · Desktop' };
+      const ua = navigator.userAgent || '';
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isAndroid = /Android/i.test(ua);
+      const isSmallScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+      if (isIOS) return { os: 'iOS', isMobile: true, label: 'iOS · iPhone/iPad' };
+      if (isAndroid) return { os: 'Android', isMobile: true, label: 'Android · Mobil' };
+      if (isSmallScreen) return { os: 'Mobil', isMobile: true, label: 'Mobilní zobrazení' };
+      return { os: 'PC', isMobile: false, label: 'PC · Desktop' };
+    }
+
+    function mergeById(localArr = [], remoteArr = []) {
+      const map = new Map();
+      [...localArr, ...remoteArr].forEach(item => {
+        if (!item || !item.id) return;
+        if (item._deleted) {
+          map.delete(item.id);
+          return;
+        }
+        const existing = map.get(item.id);
+        if (!existing || (item.updatedAt || 0) >= (existing.updatedAt || 0)) {
+          map.set(item.id, item);
+        }
+      });
+      return Array.from(map.values());
+    }
+
+    function App() {
+      const [platform, setPlatform] = useState(() => detectPlatform());
+      const [viewOverride, setViewOverride] = useState('auto');
+      const isMobileView = viewOverride === 'auto' ? platform.isMobile : viewOverride === 'mobile';
+
+      useEffect(() => {
+        const onResize = () => setPlatform(detectPlatform());
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+      }, []);
+
+      const [sharedData, setSharedData] = useState(() => {
+        try {
+          const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+          if (cached) return JSON.parse(cached);
+        } catch {}
+        return { chemicals: [], orders: [], users: DEFAULT_USERS, lastUpdated: 0 };
+      });
+
+      const latestRef = useRef(sharedData);
+      useEffect(() => {
+        latestRef.current = sharedData;
+        try { localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(sharedData)); } catch {}
+      }, [sharedData]);
+
+      const [syncStatus, setSyncStatus] = useState('connecting');
+      const [countdown, setCountdown] = useState(5);
+
+      const [currentUser, setCurrentUser] = useState(() => loadPermanentSession());
+      const [loginUser, setLoginUser] = useState('');
+      const [loginPass, setLoginPass] = useState('');
+      const [loginError, setLoginError] = useState('');
+
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [lowStockModalOpen, setLowStockModalOpen] = useState(false);
+      const [hasShownStartupAlert, setHasShownStartupAlert] = useState(false);
+      const [printDocument, setPrintDocument] = useState(null);
+
+      const docRef = useMemo(() => {
+        if (!db) return null;
+        return db.collection('carvion_production_v1').doc('main_workspace');
+      }, []);
+
+      const applyRemoteData = (remote) => {
+        if (!remote) return;
+        setSharedData(prev => ({
+          chemicals: mergeById(prev.chemicals, remote.chemicals || []),
+          orders: mergeById(prev.orders, remote.orders || []),
+          users: (remote.users && remote.users.length) ? remote.users : prev.users,
+          lastUpdated: Math.max(prev.lastUpdated || 0, remote.lastUpdated || 0)
+        }));
+        setSyncStatus('live');
+      };
+
+      const pullFromCloud = async () => {
+        if (!docRef) return;
+        try {
+          setSyncStatus('syncing');
+          const snap = await docRef.get();
+          if (snap.exists) {
+            applyRemoteData(snap.data());
+          } else {
+            await docRef.set({
+              chemicals: [],
+              orders: [],
+              users: DEFAULT_USERS,
+              lastUpdated: Date.now()
+            }, { merge: true });
+            setSyncStatus('live');
+          }
+        } catch (e) {
+          console.error('Chyba čtení z Firebase:', e);
+          setSyncStatus('error');
+        }
+      };
+
+      const pushToCloud = async (updaterFn) => {
+        const nextState = updaterFn(latestRef.current);
+        nextState.lastUpdated = Date.now();
+        setSharedData(nextState);
+        latestRef.current = nextState;
+
+        if (!docRef) return;
+        try {
+          setSyncStatus('syncing');
+          await docRef.set(nextState, { merge: true });
+          setSyncStatus('live');
+        } catch (e) {
+          console.error('Chyba zápisu do Firebase:', e);
+          setSyncStatus('error');
+        }
+      };
+
+      useEffect(() => {
+        if (!docRef) return;
+        const unsubscribe = docRef.onSnapshot(
+          (snap) => {
+            if (snap.exists) {
+              applyRemoteData(snap.data());
+            } else {
+              pullFromCloud();
+            }
+          },
+          (err) => {
+            console.error('Snapshot error:', err);
+            setSyncStatus('error');
+          }
+        );
+
+        const timer = setInterval(() => {
+          setCountdown(prev => {
+            if (prev <= 1) {
+              pullFromCloud();
+              return 5;
+            }
+            return prev - 1;
+          });
+        }, 1000);
+
+        return () => {
+          unsubscribe();
+          clearInterval(timer);
+        };
+      }, [docRef]);
+
+      const chemicalsWithStats = useMemo(() => {
+        return (sharedData.chemicals || [])
+          .filter(c => !c._deleted)
+          .map(c => {
+            const maxQty = Number(c.maxQty) || 1;
+            const currentQty = Number(c.currentQty) || 0;
+            const pct = Math.max(0, Math.min(999, Math.round((currentQty / maxQty) * 100)));
+            const thresholdPct = Number(c.thresholdPct) || 25;
+            const isLow = pct <= thresholdPct;
+            const toOrder = Math.max(0, Number((maxQty - currentQty).toFixed(2)));
+            return { ...c, maxQty, currentQty, pct, thresholdPct, isLow, toOrder };
+          });
+      }, [sharedData.chemicals]);
+
+      const lowStockItems = useMemo(() => chemicalsWithStats.filter(c => c.isLow), [chemicalsWithStats]);
+
+      useEffect(() => {
+        if (currentUser && !hasShownStartupAlert && lowStockItems.length > 0) {
+          setLowStockModalOpen(true);
+          setHasShownStartupAlert(true);
+        }
+      }, [currentUser, lowStockItems.length, hasShownStartupAlert]);
+
+      const activeUserObj = useMemo(() => {
+        return (sharedData.users || DEFAULT_USERS).find(u => u.username === currentUser) || null;
+      }, [sharedData.users, currentUser]);
+
+      const handleLogin = (e) => {
+        e.preventDefault();
+        const uList = sharedData.users || DEFAULT_USERS;
+        const found = uList.find(
+          u => u.username.toLowerCase() === loginUser.trim().toLowerCase() && u.password === loginPass
+        );
+        if (!found) {
+          setLoginError('Neplatné uživatelské jméno nebo heslo.');
+          return;
+        }
+        savePermanentSession(found.username);
+        setCurrentUser(found.username);
+        setLoginError('');
+        setHasShownStartupAlert(false);
+      };
+
+      const handleLogout = () => {
+        clearPermanentSession();
+        setCurrentUser(null);
+        setLoginUser('');
+        setLoginPass('');
+      };
+
+      // SKLAD CHEMIE
+      const [chemFormOpen, setChemFormOpen] = useState(false);
+      const [editingChemId, setEditingChemId] = useState(null);
+      const [chemName, setChemName] = useState('');
+      const [chemCategory, setChemCategory] = useState(CATEGORIES[0]);
+      const [chemUnit, setChemUnit] = useState('l');
+      const [chemMaxQty, setChemMaxQty] = useState('5');
+      const [chemCurrentQty, setChemCurrentQty] = useState('5');
+      const [chemThresholdPct, setChemThresholdPct] = useState('25');
+
+      const openNewChem = () => {
+        setEditingChemId(null);
+        setChemName('');
+        setChemCategory(CATEGORIES[0]);
+        setChemUnit('l');
+        setChemMaxQty('5');
+        setChemCurrentQty('5');
+        setChemThresholdPct('25');
+        setChemFormOpen(true);
+      };
+
+      const openEditChem = (item) => {
+        setEditingChemId(item.id);
+        setChemName(item.name);
+        setChemCategory(item.category || CATEGORIES[0]);
+        setChemUnit(item.unit || 'l');
+        setChemMaxQty(String(item.maxQty));
+        setChemCurrentQty(String(item.currentQty));
+        setChemThresholdPct(String(item.thresholdPct ?? 25));
+        setChemFormOpen(true);
+      };
+
+      const saveChemical = async (e) => {
+        e.preventDefault();
+        if (!chemName.trim()) return;
+        const now = Date.now();
+        const id = editingChemId || `chem_${now}_${Math.random().toString(36).slice(2, 6)}`;
+        const record = {
+          id,
+          name: chemName.trim(),
+          category: chemCategory,
+          unit: chemUnit,
+          maxQty: parseFloat(chemMaxQty) || 1,
+          currentQty: parseFloat(chemCurrentQty) || 0,
+          thresholdPct: parseFloat(chemThresholdPct) || 25,
+          updatedAt: now,
+          updatedBy: activeUserObj?.name || currentUser,
+          updatedDevice: platform.os
+        };
+
+        await pushToCloud(prev => {
+          const others = (prev.chemicals || []).filter(c => c.id !== id);
+          return { ...prev, chemicals: [...others, record] };
+        });
+        setChemFormOpen(false);
+      };
+
+      const updateChemicalQty = async (id, newQtyRaw) => {
+        const val = Math.max(0, Number(parseFloat(newQtyRaw).toFixed(2)) || 0);
+        await pushToCloud(prev => ({
+          ...prev,
+          chemicals: (prev.chemicals || []).map(c =>
+            c.id === id
+              ? { ...c, currentQty: val, updatedAt: Date.now(), updatedBy: activeUserObj?.name || currentUser, updatedDevice: platform.os }
+              : c
+          )
+        }));
+      };
+
+      const deleteChemical = async (id) => {
+        await pushToCloud(prev => ({
+          ...prev,
+          chemicals: (prev.chemicals || []).map(c =>
+            c.id === id ? { ...c, _deleted: true, updatedAt: Date.now() } : c
+          )
+        }));
+      };
+
+      // NACENĚNÍ & ZAKÁZKY
+      const [quoteClient, setQuoteClient] = useState('');
+      const [quotePhone, setQuotePhone] = useState('');
+      const [quoteCar, setQuoteCar] = useState('');
+      const [quoteDate, setQuoteDate] = useState(() => new Date().toISOString().slice(0, 10));
+      const [quotePkgId, setQuotePkgId] = useState('basic');
+      const [quoteIsSuv, setQuoteIsSuv] = useState(false);
+      const [quoteIsHeavyDirt, setQuoteIsHeavyDirt] = useState(false);
+      const [quoteAddons, setQuoteAddons] = useState({});
+      const [quoteCustomName, setQuoteCustomName] = useState('');
+      const [quoteCustomPrice, setQuoteCustomPrice] = useState('');
+      const [quotePaymentMethod, setQuotePaymentMethod] = useState('Hotově');
+      const [quotePaid, setQuotePaid] = useState(false);
+      const [quoteNote, setQuoteNote] = useState('');
+
+      const quoteCalculation = useMemo(() => {
+        const pkg = BASE_PACKAGES.find(p => p.id === quotePkgId) || BASE_PACKAGES[0];
+        const basePrice = pkg.price;
+        const suvSurcharge = quoteIsSuv ? Math.round(basePrice * 0.2) : 0;
+        const dirtSurcharge = quoteIsHeavyDirt ? Math.round(basePrice * 0.15) : 0;
+
+        const selectedAddons = ADDON_SERVICES.map(s => {
+          const qty = Number(quoteAddons[s.id]) || 0;
+          return { ...s, qty, subtotal: qty * s.unitPrice };
+        }).filter(s => s.qty > 0);
+
+        const addonsTotal = selectedAddons.reduce((sum, s) => sum + s.subtotal, 0);
+        const customAmount = parseFloat(quoteCustomPrice) || 0;
+        const grandTotal = basePrice + suvSurcharge + dirtSurcharge + addonsTotal + customAmount;
+
+        return { pkg, basePrice, suvSurcharge, dirtSurcharge, selectedAddons, addonsTotal, customAmount, grandTotal };
+      }, [quotePkgId, quoteIsSuv, quoteIsHeavyDirt, quoteAddons, quoteCustomPrice]);
+
+      const changeAddonQty = (id, delta) => {
+        setQuoteAddons(prev => ({ ...prev, [id]: Math.max(0, (Number(prev[id]) || 0) + delta) }));
+      };
+
+      const setAddonExactQty = (id, val) => {
+        setQuoteAddons(prev => ({ ...prev, [id]: Math.max(0, parseInt(val, 10) || 0) }));
+      };
+
+      const saveQuoteToOrders = async (openPrintAfter = true) => {
+        const now = Date.now();
+        const orderNumber = `CD-${new Date().getFullYear()}-${String((sharedData.orders?.length || 0) + 1).padStart(3, '0')}`;
+        const serviceParts = [];
+        if (quoteCalculation.pkg.id !== 'none') serviceParts.push(quoteCalculation.pkg.name.split(' — ')[0]);
+        if (quoteIsSuv) serviceParts.push('SUV +20%');
+        if (quoteIsHeavyDirt) serviceParts.push('Silné znečištění +15%');
+        quoteCalculation.selectedAddons.forEach(a => serviceParts.push(`${a.name} (${a.qty} ${a.unitLabel})`));
+        if (quoteCustomName.trim() && quoteCalculation.customAmount > 0) serviceParts.push(`${quoteCustomName.trim()} (${quoteCalculation.customAmount} Kč)`);
+
+        const orderRecord = {
+          id: `ord_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          orderNumber,
+          date: quoteDate,
+          clientName: quoteClient.trim() || 'Neuvedený klient',
+          phone: quotePhone.trim(),
+          carModel: quoteCar.trim() || 'Neuvedený vůz',
+          packageName: quoteCalculation.pkg.name,
+          basePrice: quoteCalculation.basePrice,
+          suvSurcharge: quoteCalculation.suvSurcharge,
+          dirtSurcharge: quoteCalculation.dirtSurcharge,
+          addons: quoteCalculation.selectedAddons,
+          customItem: quoteCustomName.trim() ? { name: quoteCustomName.trim(), price: quoteCalculation.customAmount } : null,
+          servicesSummary: serviceParts.join(' + ') || 'Individuální zakázka',
+          totalPrice: quoteCalculation.grandTotal,
+          paymentMethod: quotePaymentMethod,
+          paid: quotePaid,
+          note: quoteNote.trim(),
+          createdAt: now,
+          updatedAt: now,
+          createdBy: activeUserObj?.name || currentUser,
+          createdDevice: platform.os
+        };
+
+        await pushToCloud(prev => ({
+          ...prev,
+          orders: [orderRecord, ...(prev.orders || [])]
+        }));
+
+        if (openPrintAfter) {
+          setPrintDocument({ type: 'order', data: orderRecord });
+        } else {
+          setActiveTab('orders');
+        }
+
+        setQuoteClient('');
+        setQuotePhone('');
+        setQuoteCar('');
+        setQuoteAddons({});
+        setQuoteCustomName('');
+        setQuoteCustomPrice('');
+        setQuoteNote('');
+      };
+
+      const toggleOrderPaid = async (id) => {
+        await pushToCloud(prev => ({
+          ...prev,
+          orders: (prev.orders || []).map(o => o.id === id ? { ...o, paid: !o.paid, updatedAt: Date.now() } : o)
+        }));
+      };
+
+      const deleteOrder = async (id) => {
+        await pushToCloud(prev => ({
+          ...prev,
+          orders: (prev.orders || []).map(o => o.id === id ? { ...o, _deleted: true, updatedAt: Date.now() } : o)
+        }));
+      };
+
+      const visibleOrders = useMemo(() => (sharedData.orders || []).filter(o => !o._deleted), [sharedData.orders]);
+
+      const stats = useMemo(() => {
+        const totalRevenue = visibleOrders.reduce((s, o) => s + (Number(o.totalPrice) || 0), 0);
+        const paidRevenue = visibleOrders.filter(o => o.paid).reduce((s, o) => s + (Number(o.totalPrice) || 0), 0);
+        return {
+          totalRevenue,
+          paidRevenue,
+          unpaidRevenue: totalRevenue - paidRevenue,
+          ordersCount: visibleOrders.length,
+          chemCount: chemicalsWithStats.length,
+          lowCount: lowStockItems.length
+        };
+      }, [visibleOrders, chemicalsWithStats.length, lowStockItems.length]);
+
+      // TISK A4
+      if (printDocument) {
+        const isOrder = printDocument.type === 'order';
+        const ord = printDocument.data;
+        return (
+          <div className="min-h-screen bg-neutral-200 text-black p-4 print:p-0 print:bg-white">
+            <div className="no-print max-w-[210mm] mx-auto mb-4 flex flex-wrap items-center justify-between gap-3 bg-zinc-900 text-white p-4 rounded-xl">
+              <div>
+                <p className="font-semibold text-sm">Černobílý protokol A4 na výšku</p>
+                <p className="text-xs text-zinc-400">Připraveno pro tisk nebo uložení PDF do šanonu</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button onClick={() => window.print()} className="px-4 py-2 bg-[#C8A96E] text-black font-bold rounded-lg text-sm">
+                  Vytisknout / PDF
+                </button>
+                <button onClick={() => setPrintDocument(null)} className="px-4 py-2 bg-zinc-800 text-white rounded-lg text-sm">
+                  Zpět
+                </button>
+              </div>
+            </div>
+
+            <div className="max-w-[210mm] min-h-[297mm] mx-auto bg-white text-black p-[14mm] print:p-0 border border-neutral-300 print:border-none flex flex-col justify-between">
+              <div>
+                <div className="flex items-start justify-between border-b-2 border-black pb-4 mb-6">
+                  <div>
+                    <h1 className="text-2xl font-black tracking-wider uppercase">CARVION DETAILING</h1>
+                    <p className="text-xs mt-1">Autodetailing a hloubkové čištění interiéru · Moravská Třebová</p>
+                    <p className="text-xs text-neutral-700">František Rotröckel · IČO: 21259569 · Nová Ves 89, 569 24 Kunčina</p>
+                    <p className="text-xs text-neutral-700">Tel.: +420 735 093 382 · www.carvion.cz · Neplátce DPH</p>
+                  </div>
+                  <div className="text-right border border-black px-3 py-2">
+                    <p className="text-[10px] uppercase tracking-widest font-bold">{isOrder ? 'ZAKÁZKOVÝ LIST' : 'INVENTURA SKLADU'}</p>
+                    <p className="text-base font-black mt-0.5">{isOrder ? ord.orderNumber : new Date().toLocaleDateString('cs-CZ')}</p>
+                    <p className="text-xs mt-0.5">Datum: {isOrder ? ord.date : new Date().toLocaleDateString('cs-CZ')}</p>
+                  </div>
+                </div>
+
+                {isOrder ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-4 mb-6">
+                      <div className="border border-black p-3">
+                        <p className="text-[10px] font-bold uppercase border-b border-black pb-1 mb-2">Objednatel / Klient</p>
+                        <p className="text-sm font-bold">{ord.clientName}</p>
+                        <p className="text-xs mt-1">Telefon: {ord.phone || '—'}</p>
+                        <p className="text-xs mt-1">Úhrada: {ord.paymentMethod} ({ord.paid ? 'UHRAZENO' : 'K ÚHRADĚ'})</p>
+                      </div>
+                      <div className="border border-black p-3">
+                        <p className="text-[10px] font-bold uppercase border-b border-black pb-1 mb-2">Vozidlo & Zpracování</p>
+                        <p className="text-sm font-bold">{ord.carModel}</p>
+                        <p className="text-xs mt-1">Zapsal: {ord.createdBy} ({ord.createdDevice || 'Mobil'})</p>
+                        <p className="text-xs mt-1">Datum: {ord.date}</p>
+                      </div>
+                    </div>
+
+                    <table className="w-full border-collapse border border-black text-xs mb-6">
+                      <thead>
+                        <tr className="bg-neutral-100">
+                          <th className="border border-black px-3 py-2 text-left">Položka / Služba</th>
+                          <th className="border border-black px-3 py-2 text-center w-24">Množství</th>
+                          <th className="border border-black px-3 py-2 text-right w-28">Cena/j.</th>
+                          <th className="border border-black px-3 py-2 text-right w-28">Celkem</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ord.basePrice > 0 && (
+                          <tr>
+                            <td className="border border-black px-3 py-2 font-semibold">{ord.packageName}</td>
+                            <td className="border border-black px-3 py-2 text-center">1 balíček</td>
+                            <td className="border border-black px-3 py-2 text-right">{ord.basePrice.toLocaleString('cs-CZ')} Kč</td>
+                            <td className="border border-black px-3 py-2 text-right font-semibold">{ord.basePrice.toLocaleString('cs-CZ')} Kč</td>
+                          </tr>
+                        )}
+                        {ord.suvSurcharge > 0 && (
+                          <tr>
+                            <td className="border border-black px-3 py-2">Příplatek SUV a větší vozy (+20 %)</td>
+                            <td className="border border-black px-3 py-2 text-center">1×</td>
+                            <td className="border border-black px-3 py-2 text-right">{ord.suvSurcharge.toLocaleString('cs-CZ')} Kč</td>
+                            <td className="border border-black px-3 py-2 text-right">{ord.suvSurcharge.toLocaleString('cs-CZ')} Kč</td>
+                          </tr>
+                        )}
+                        {ord.dirtSurcharge > 0 && (
+                          <tr>
+                            <td className="border border-black px-3 py-2">Příplatek silné znečištění (+15 %)</td>
+                            <td className="border border-black px-3 py-2 text-center">1×</td>
+                            <td className="border border-black px-3 py-2 text-right">{ord.dirtSurcharge.toLocaleString('cs-CZ')} Kč</td>
+                            <td className="border border-black px-3 py-2 text-right">{ord.dirtSurcharge.toLocaleString('cs-CZ')} Kč</td>
+                          </tr>
+                        )}
+                        {(ord.addons || []).map((a, idx) => (
+                          <tr key={idx}>
+                            <td className="border border-black px-3 py-2">{a.name}</td>
+                            <td className="border border-black px-3 py-2 text-center">{a.qty} {a.unitLabel}</td>
+                            <td className="border border-black px-3 py-2 text-right">{a.unitPrice.toLocaleString('cs-CZ')} Kč</td>
+                            <td className="border border-black px-3 py-2 text-right font-semibold">{a.subtotal.toLocaleString('cs-CZ')} Kč</td>
+                          </tr>
+                        ))}
+                        {ord.customItem && ord.customItem.price > 0 && (
+                          <tr>
+                            <td className="border border-black px-3 py-2">{ord.customItem.name}</td>
+                            <td className="border border-black px-3 py-2 text-center">1×</td>
+                            <td className="border border-black px-3 py-2 text-right">{ord.customItem.price.toLocaleString('cs-CZ')} Kč</td>
+                            <td className="border border-black px-3 py-2 text-right font-semibold">{ord.customItem.price.toLocaleString('cs-CZ')} Kč</td>
+                          </tr>
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-neutral-100">
+                          <td colSpan={3} className="border border-black px-3 py-3 text-right font-bold uppercase">Celková cena (neplátce DPH):</td>
+                          <td className="border border-black px-3 py-3 text-right font-black text-base">{Number(ord.totalPrice).toLocaleString('cs-CZ')} Kč</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+
+                    <div className="border border-black p-3 mb-8 min-h-[24mm]">
+                      <p className="text-[10px] font-bold uppercase mb-1">Poznámka k zakázce:</p>
+                      <p className="text-xs">{ord.note || 'Bez zvláštních poznámek.'}</p>
+                    </div>
+                  </>
+                ) : (
+                  <table className="w-full border-collapse border border-black text-xs mb-6">
+                    <thead>
+                      <tr className="bg-neutral-100">
+                        <th className="border border-black px-2 py-1.5 text-left">Přípravek</th>
+                        <th className="border border-black px-2 py-1.5 text-left">Sekce</th>
+                        <th className="border border-black px-2 py-1.5 text-right">100 % stav</th>
+                        <th className="border border-black px-2 py-1.5 text-right">Aktuálně</th>
+                        <th className="border border-black px-2 py-1.5 text-center">%</th>
+                        <th className="border border-black px-2 py-1.5 text-center">Objednat</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {chemicalsWithStats.map(c => (
+                        <tr key={c.id}>
+                          <td className="border border-black px-2 py-1.5 font-semibold">{c.name}</td>
+                          <td className="border border-black px-2 py-1.5">{c.category}</td>
+                          <td className="border border-black px-2 py-1.5 text-right">{c.maxQty} {c.unit}</td>
+                          <td className="border border-black px-2 py-1.5 text-right font-bold">{c.currentQty} {c.unit}</td>
+                          <td className="border border-black px-2 py-1.5 text-center">{c.pct} %</td>
+                          <td className="border border-black px-2 py-1.5 text-center font-bold">{c.isLow ? `ANO (+${c.toOrder} ${c.unit})` : 'OK'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-10 pt-8 border-t border-black text-xs">
+                <div><div className="border-b border-black h-10 mb-1"></div><p className="text-center">Podpis za Carvion Detailing</p></div>
+                <div><div className="border-b border-black h-10 mb-1"></div><p className="text-center">Podpis zákazníka</p></div>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      // PŘIHLÁŠENÍ
+      if (!currentUser) {
+        return (
+          <div className="min-h-screen bg-[#08080A] text-white flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-[#111114] border border-[#24242B] rounded-2xl p-8 shadow-2xl">
+              <div className="flex flex-col items-center text-center mb-8">
+                <div className="w-16 h-16 rounded-2xl bg-[#18181D] border border-[#24242B] flex items-center justify-center mb-4">
+                  <CarvionLogo className="w-11 h-11" />
+                </div>
+                <h1 className="text-xl font-bold tracking-[0.2em] uppercase text-white">CARVION DETAILING</h1>
+                <p className="text-xs text-[#C8A96E] tracking-widest uppercase mt-1">Interní studio · Sklad & Zakázky</p>
+                <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#18181D] border border-[#24242B] text-[11px] text-zinc-400">
+                  <span>Zařízení: {platform.label}</span>
+                </div>
+              </div>
+
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs uppercase tracking-wider text-zinc-400 mb-1.5">Přihlašovací jméno</label>
+                  <input
+                    type="text"
+                    value={loginUser}
+                    onChange={e => setLoginUser(e.target.value)}
+                    placeholder="Např. farotrockel"
+                    autoComplete="username"
+                    className="w-full bg-[#18181D] border border-[#24242B] focus:border-[#C8A96E] rounded-xl px-4 py-3 text-sm text-white outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs uppercase tracking-wider text-zinc-400 mb-1.5">Heslo</label>
+                  <input
+                    type="password"
+                    value={loginPass}
+                    onChange={e => setLoginPass(e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete="current-password"
+                    className="w-full bg-[#18181D] border border-[#24242B] focus:border-[#C8A96E] rounded-xl px-4 py-3 text-sm text-white outline-none"
+                  />
+                </div>
+
+                {loginError && (
+                  <div className="p-3 rounded-xl bg-red-950/60 border border-red-800 text-red-300 text-xs">{loginError}</div>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#C8A96E] to-[#E2C792] text-black font-bold text-sm tracking-wide"
+                >
+                  Přihlásit se do studia
+                </button>
+              </form>
+
+              <p className="text-[11px] text-zinc-500 text-center mt-6">
+                Přihlášení zůstává trvale aktivní na tomto zařízení až do ručního odhlášení.
+              </p>
+            </div>
+          </div>
+        );
+      }
+
+      const navItems = [
+        { id: 'dashboard', label: 'Přehled' },
+        { id: 'pricing', label: 'Nacenění' },
+        { id: 'inventory', label: 'Sklad', badge: lowStockItems.length },
+        { id: 'orders', label: 'Klienti' },
+        ...(activeUserObj?.role === 'founder' ? [{ id: 'team', label: 'Účty' }] : [])
+      ];
+
+      return (
+        <div className="min-h-screen bg-[#08080A] text-white pb-24 md:pb-10">
+          {lowStockModalOpen && lowStockItems.length > 0 && (
+            <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="w-full max-w-lg bg-[#111114] border-2 border-red-600 rounded-2xl p-6 shadow-2xl">
+                <div className="flex items-start justify-between gap-3 mb-4">
+                  <div>
+                    <h2 className="text-base font-bold text-red-400">⚠️ Pozor — Dochází chemie ve skladu!</h2>
+                    <p className="text-xs text-zinc-300 mt-1">
+                      {lowStockItems.length} {lowStockItems.length === 1 ? 'položka klesla' : 'položky klesly'} pod nastavený procentuální limit:
+                    </p>
+                  </div>
+                  <button onClick={() => setLowStockModalOpen(false)} className="text-zinc-400 hover:text-white px-2 py-1 text-lg">✕</button>
+                </div>
+
+                <div className="space-y-2 max-h-64 overflow-y-auto mb-5">
+                  {lowStockItems.map(item => (
+                    <div key={item.id} className="p-3 rounded-xl bg-red-950/50 border border-red-800 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-white">{item.name}</p>
+                        <p className="text-xs text-red-300">
+                          Zbývá: <strong>{item.currentQty} {item.unit}</strong> z {item.maxQty} {item.unit} ({item.pct} %)
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-xs font-bold shrink-0">
+                        +{item.toOrder} {item.unit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2 justify-end">
+                  <button
+                    onClick={() => { setLowStockModalOpen(false); setActiveTab('inventory'); }}
+                    className="px-4 py-2.5 rounded-xl bg-red-600 text-white font-semibold text-xs"
+                  >
+                    Otevřít sklad chemie
+                  </button>
+                  <button
+                    onClick={() => setLowStockModalOpen(false)}
+                    className="px-4 py-2.5 rounded-xl bg-[#18181D] border border-[#24242B] text-zinc-300 text-xs"
+                  >
+                    Zavřít
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <header className="sticky top-0 z-30 bg-[#08080A]/95 backdrop-blur border-b border-[#24242B]">
+            <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#111114] border border-[#24242B] flex items-center justify-center shrink-0">
+                  <CarvionLogo className="w-7 h-7" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold tracking-[0.16em] text-sm uppercase">CARVION</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-[#C8A96E]/15 text-[#C8A96E] border border-[#C8A96E]/30 font-semibold">
+                      CLOUD
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-zinc-400 mt-0.5">
+                    <span className="inline-flex items-center gap-1">
+                      <span className={`w-2 h-2 rounded-full ${syncStatus === 'error' ? 'bg-red-500' : 'bg-emerald-400'}`} />
+                      Sync {countdown}s
+                    </span>
+                    <span>·</span>
+                    <span>{platform.os}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {lowStockItems.length > 0 && (
+                  <button
+                    onClick={() => setLowStockModalOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl bg-red-600/20 border border-red-500 text-red-300 text-xs font-bold"
+                  >
+                    ⚠️ {lowStockItems.length}
+                  </button>
+                )}
+
+                <button
+                  onClick={pullFromCloud}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#111114] border border-[#24242B] text-[#C8A96E] text-xs font-semibold"
+                >
+                  ↻ Obnovit
+                </button>
+
+                <button
+                  onClick={handleLogout}
+                  className="px-2.5 py-1.5 rounded-xl bg-[#111114] border border-[#24242B] text-zinc-400 hover:text-red-400 text-xs"
+                >
+                  Odhlásit
+                </button>
+              </div>
+            </div>
+
+            {!isMobileView && (
+              <div className="max-w-7xl mx-auto px-4 pb-2 flex items-center gap-2">
+                {navItems.map(item => {
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 ${
+                        active ? 'bg-[#C8A96E] text-black' : 'bg-[#111114] text-zinc-300 border border-[#24242B]'
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      {item.badge > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-600 text-white">{item.badge}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </header>
+
+          <main className="max-w-7xl mx-auto px-4 pt-5 space-y-6">
+            {activeTab === 'dashboard' && (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-4">
+                    <p className="text-xs text-zinc-400">Celkové tržby</p>
+                    <p className="text-xl font-bold text-[#C8A96E] mt-1">{stats.totalRevenue.toLocaleString('cs-CZ')} Kč</p>
+                    <p className="text-[11px] text-zinc-500 mt-1">{stats.ordersCount} zakázek</p>
+                  </div>
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-4">
+                    <p className="text-xs text-zinc-400">Uhrazeno / Čeká</p>
+                    <p className="text-xl font-bold text-emerald-400 mt-1">{stats.paidRevenue.toLocaleString('cs-CZ')} Kč</p>
+                    <p className="text-[11px] text-amber-400 mt-1">K úhradě: {stats.unpaidRevenue.toLocaleString('cs-CZ')} Kč</p>
+                  </div>
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-4">
+                    <p className="text-xs text-zinc-400">Položky ve skladu</p>
+                    <p className="text-xl font-bold text-white mt-1">{stats.chemCount}</p>
+                    <p className="text-[11px] text-zinc-500 mt-1">Živý stav chemie</p>
+                  </div>
+                  <div className={`border rounded-2xl p-4 ${stats.lowCount > 0 ? 'bg-red-950/40 border-red-600' : 'bg-[#111114] border-[#24242B]'}`}>
+                    <p className="text-xs text-zinc-300">K doobjednání</p>
+                    <p className={`text-xl font-bold mt-1 ${stats.lowCount > 0 ? 'text-red-400' : 'text-emerald-400'}`}>{stats.lowCount}</p>
+                    <p className="text-[11px] text-zinc-400 mt-1">{stats.lowCount > 0 ? 'Pod nastaveným %' : 'Vše v normě'}</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <button
+                    onClick={() => setActiveTab('pricing')}
+                    className="p-4 rounded-2xl bg-gradient-to-r from-[#C8A96E] to-[#E2C792] text-black text-left"
+                  >
+                    <p className="font-bold text-sm">+ Nové nacenění & Zakázka</p>
+                    <p className="text-xs text-black/80 mt-0.5">Kalkulačka služeb + tisk A4 listu</p>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveTab('inventory')}
+                    className="p-4 rounded-2xl bg-[#111114] border border-[#24242B] text-left"
+                  >
+                    <p className="font-bold text-sm text-white">Týdenní kontrola skladu chemie</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Přepsat aktuální množství a zkontrolovat %</p>
+                  </button>
+
+                  <button
+                    onClick={() => setPrintDocument({ type: 'inventory', data: null })}
+                    className="p-4 rounded-2xl bg-[#111114] border border-[#24242B] text-left"
+                  >
+                    <p className="font-bold text-sm text-white">Tisk inventury skladu A4</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">Černobílý arch do šanonu</p>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'pricing' && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2 space-y-5">
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-5 space-y-3">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-[#C8A96E]">1. Klient a vozidlo</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <input type="text" value={quoteClient} onChange={e => setQuoteClient(e.target.value)} placeholder="Jméno klienta *" className="bg-[#18181D] border border-[#24242B] rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+                      <input type="text" value={quotePhone} onChange={e => setQuotePhone(e.target.value)} placeholder="Telefon" className="bg-[#18181D] border border-[#24242B] rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+                      <input type="text" value={quoteCar} onChange={e => setQuoteCar(e.target.value)} placeholder="Vozidlo (např. Škoda Octavia RS) *" className="bg-[#18181D] border border-[#24242B] rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+                      <input type="date" value={quoteDate} onChange={e => setQuoteDate(e.target.value)} className="bg-[#18181D] border border-[#24242B] rounded-xl px-3.5 py-2.5 text-sm outline-none" />
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-5 space-y-3">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-[#C8A96E]">2. Základní balíček & Příplatky</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {BASE_PACKAGES.map(pkg => (
+                        <button
+                          key={pkg.id}
+                          type="button"
+                          onClick={() => setQuotePkgId(pkg.id)}
+                          className={`p-3.5 rounded-xl border text-left ${quotePkgId === pkg.id ? 'bg-[#C8A96E]/15 border-[#C8A96E]' : 'bg-[#18181D] border-[#24242B]'}`}
+                        >
+                          <p className="text-xs font-bold">{pkg.name}</p>
+                          <p className="text-lg font-black text-[#C8A96E] mt-1">{pkg.price.toLocaleString('cs-CZ')} Kč</p>
+                          <p className="text-[11px] text-zinc-400">{pkg.duration}</p>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setQuoteIsSuv(v => !v)}
+                        className={`px-3.5 py-2 rounded-xl border text-xs font-semibold ${quoteIsSuv ? 'bg-[#C8A96E] text-black border-[#C8A96E]' : 'bg-[#18181D] border-[#24242B] text-zinc-300'}`}
+                      >
+                        {quoteIsSuv ? '✓ ' : ''}SUV a větší vozy (+20 %)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQuoteIsHeavyDirt(v => !v)}
+                        className={`px-3.5 py-2 rounded-xl border text-xs font-semibold ${quoteIsHeavyDirt ? 'bg-[#C8A96E] text-black border-[#C8A96E]' : 'bg-[#18181D] border-[#24242B] text-zinc-300'}`}
+                      >
+                        {quoteIsHeavyDirt ? '✓ ' : ''}Silné znečištění / chlupy (+15 %)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-5 space-y-3">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-[#C8A96E]">3. Doplňkové služby (automatické násobení)</h2>
+                    <div className="divide-y divide-[#24242B]">
+                      {ADDON_SERVICES.map(service => {
+                        const qty = Number(quoteAddons[service.id]) || 0;
+                        const subtotal = qty * service.unitPrice;
+                        return (
+                          <div key={service.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex-1 min-w-[180px]">
+                              <p className="text-sm font-medium text-white">{service.name}</p>
+                              <p className="text-xs text-zinc-400">
+                                {service.unitPrice} Kč / {service.unitLabel}
+                                {qty > 0 && <span className="text-[#C8A96E] font-semibold ml-2">= {subtotal.toLocaleString('cs-CZ')} Kč</span>}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button type="button" onClick={() => changeAddonQty(service.id, -service.step)} className="w-8 h-8 rounded-lg bg-[#18181D] border border-[#24242B] font-bold">−</button>
+                              <input type="number" min="0" value={qty} onChange={e => setAddonExactQty(service.id, e.target.value)} className="w-14 text-center bg-[#18181D] border border-[#24242B] rounded-lg py-1.5 text-sm font-bold" />
+                              <button type="button" onClick={() => changeAddonQty(service.id, service.step)} className="w-8 h-8 rounded-lg bg-[#18181D] border border-[#24242B] font-bold">+</button>
+                              <span className="text-xs text-zinc-400 w-9">{service.unitLabel}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-3 border-t border-[#24242B] grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <input type="text" value={quoteCustomName} onChange={e => setQuoteCustomName(e.target.value)} placeholder="Vlastní položka navíc" className="sm:col-span-2 bg-[#18181D] border border-[#24242B] rounded-xl px-3.5 py-2 text-sm" />
+                      <input type="number" value={quoteCustomPrice} onChange={e => setQuoteCustomPrice(e.target.value)} placeholder="Cena (Kč)" className="bg-[#18181D] border border-[#24242B] rounded-xl px-3.5 py-2 text-sm" />
+                    </div>
+                    <textarea rows={2} value={quoteNote} onChange={e => setQuoteNote(e.target.value)} placeholder="Poznámka k zakázce..." className="w-full bg-[#18181D] border border-[#24242B] rounded-xl px-3.5 py-2 text-sm" />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="bg-[#111114] border border-[#C8A96E]/50 rounded-2xl p-5 sticky top-20 space-y-4">
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-[#C8A96E]">Souhrn kalkulace</h3>
+                    <div className="space-y-1.5 text-xs border-b border-[#24242B] pb-3">
+                      <div className="flex justify-between"><span className="text-zinc-400">Balíček:</span><span>{quoteCalculation.basePrice.toLocaleString('cs-CZ')} Kč</span></div>
+                      {quoteCalculation.suvSurcharge > 0 && <div className="flex justify-between"><span>SUV +20 %:</span><span>+{quoteCalculation.suvSurcharge.toLocaleString('cs-CZ')} Kč</span></div>}
+                      {quoteCalculation.dirtSurcharge > 0 && <div className="flex justify-between"><span>Znečištění +15 %:</span><span>+{quoteCalculation.dirtSurcharge.toLocaleString('cs-CZ')} Kč</span></div>}
+                      {quoteCalculation.selectedAddons.map(a => (
+                        <div key={a.id} className="flex justify-between"><span>{a.name} ({a.qty} {a.unitLabel}):</span><span>{a.subtotal.toLocaleString('cs-CZ')} Kč</span></div>
+                      ))}
+                      {quoteCalculation.customAmount > 0 && <div className="flex justify-between"><span>{quoteCustomName || 'Individuální'}:</span><span>{quoteCalculation.customAmount.toLocaleString('cs-CZ')} Kč</span></div>}
+                    </div>
+
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-sm text-zinc-300">Celkem:</span>
+                      <span className="text-3xl font-black text-[#C8A96E]">{quoteCalculation.grandTotal.toLocaleString('cs-CZ')} Kč</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <select value={quotePaymentMethod} onChange={e => setQuotePaymentMethod(e.target.value)} className="bg-[#18181D] border border-[#24242B] rounded-xl px-3 py-2 text-xs">
+                        <option value="Hotově">Hotově</option>
+                        <option value="Převod / QR">Převod / QR</option>
+                        <option value="Faktura">Faktura</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setQuotePaid(v => !v)}
+                        className={`rounded-xl px-3 py-2 text-xs font-semibold border ${quotePaid ? 'bg-emerald-950/60 border-emerald-600 text-emerald-300' : 'bg-[#18181D] border-[#24242B] text-zinc-300'}`}
+                      >
+                        {quotePaid ? '✓ Zaplaceno' : 'Nezaplaceno'}
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 pt-2">
+                      <button type="button" onClick={() => saveQuoteToOrders(true)} className="w-full py-3 rounded-xl bg-gradient-to-r from-[#C8A96E] to-[#E2C792] text-black font-bold text-xs">
+                        Uložit & Otevřít tisk A4
+                      </button>
+                      <button type="button" onClick={() => saveQuoteToOrders(false)} className="w-full py-2.5 rounded-xl bg-[#18181D] border border-[#24242B] text-white font-semibold text-xs">
+                        Jen uložit do evidence
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'inventory' && (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-white">Sklad chemie & Týdenní inventura</h2>
+                    <p className="text-xs text-zinc-400">Položky pod nastaveným % zčervenají a vyvolají upozornění při spuštění.</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setPrintDocument({ type: 'inventory', data: null })} className="px-3.5 py-2 rounded-xl bg-[#111114] border border-[#24242B] text-xs font-semibold">
+                      Tisk A4
+                    </button>
+                    <button onClick={openNewChem} className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#C8A96E] to-[#E2C792] text-black font-bold text-xs">
+                      + Přidat chemii
+                    </button>
+                  </div>
+                </div>
+
+                {chemFormOpen && (
+                  <form onSubmit={saveChemical} className="bg-[#111114] border border-[#C8A96E] rounded-2xl p-5 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-[#C8A96E]">{editingChemId ? 'Upravit přípravek' : 'Nový přípravek'}</h3>
+                      <button type="button" onClick={() => setChemFormOpen(false)} className="text-zinc-400">✕</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">Název přípravku *</label>
+                        <input type="text" required value={chemName} onChange={e => setChemName(e.target.value)} placeholder="Např. Koch Green Star 5L" className="w-full bg-[#18181D] border border-[#24242B] rounded-xl px-3 py-2 text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">Sekce</label>
+                        <select value={chemCategory} onChange={e => setChemCategory(e.target.value)} className="w-full bg-[#18181D] border border-[#24242B] rounded-xl px-3 py-2 text-sm">
+                          {CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">Jednotka</label>
+                        <select value={chemUnit} onChange={e => setChemUnit(e.target.value)} className="w-full bg-[#18181D] border border-[#24242B] rounded-xl px-3 py-2 text-sm">
+                          <option value="l">litry (l)</option>
+                          <option value="ml">mililitry (ml)</option>
+                          <option value="ks">kusy (ks)</option>
+                          <option value="%">procenta (%)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">Plná zásoba (100 %)</label>
+                        <input type="number" step="0.05" required value={chemMaxQty} onChange={e => setChemMaxQty(e.target.value)} className="w-full bg-[#18181D] border border-[#24242B] rounded-xl px-3 py-2 text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">Aktuální stav ve skladu</label>
+                        <input type="number" step="0.05" required value={chemCurrentQty} onChange={e => setChemCurrentQty(e.target.value)} className="w-full bg-[#18181D] border border-[#24242B] rounded-xl px-3 py-2 text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-zinc-400 mb-1">Varovný limit (%)</label>
+                        <input type="number" min="1" max="99" required value={chemThresholdPct} onChange={e => setChemThresholdPct(e.target.value)} className="w-full bg-[#18181D] border border-[#24242B] rounded-xl px-3 py-2 text-sm" />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setChemFormOpen(false)} className="px-4 py-2 rounded-xl bg-[#18181D] text-xs">Zrušit</button>
+                      <button type="submit" className="px-5 py-2 rounded-xl bg-[#C8A96E] text-black font-bold text-xs">Uložit do skladu</button>
+                    </div>
+                  </form>
+                )}
+
+                {chemicalsWithStats.length === 0 ? (
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-10 text-center">
+                    <p className="text-sm font-semibold text-white">Sklad chemie je zatím prázdný</p>
+                    <p className="text-xs text-zinc-400 mt-1 mb-4">Přidej první přípravek — okamžitě se propíše všem kolegům.</p>
+                    <button onClick={openNewChem} className="px-4 py-2 rounded-xl bg-[#C8A96E] text-black font-bold text-xs">+ Přidat první přípravek</button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {chemicalsWithStats.map(item => (
+                      <div key={item.id} className={`rounded-2xl p-4 border ${item.isLow ? 'bg-red-950/40 border-red-600' : 'bg-[#111114] border-[#24242B]'}`}>
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <div>
+                            <span className="text-[10px] uppercase text-zinc-400">{item.category}</span>
+                            <h3 className="text-sm font-bold text-white mt-0.5">{item.name}</h3>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button onClick={() => openEditChem(item)} className="px-2 py-1 rounded bg-[#18181D] text-xs text-[#C8A96E]">Upravit</button>
+                            <button onClick={() => deleteChemical(item.id)} className="px-2 py-1 rounded bg-[#18181D] text-xs text-red-400">✕</button>
+                          </div>
+                        </div>
+
+                        <div className="my-3">
+                          <div className="flex items-center justify-between text-xs mb-1">
+                            <span className={item.isLow ? 'text-red-300 font-bold' : 'text-zinc-300'}>Stav: {item.pct} % (limit {item.thresholdPct} %)</span>
+                            {item.isLow && <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">+{item.toOrder} {item.unit}</span>}
+                          </div>
+                          <div className="w-full h-2.5 bg-[#18181D] rounded-full overflow-hidden">
+                            <div className={`h-full ${item.isLow ? 'bg-red-500' : 'bg-[#C8A96E]'}`} style={{ width: `${Math.min(100, item.pct)}%` }} />
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-zinc-400">Aktuálně ({item.unit}):</span>
+                          <div className="flex items-center gap-1">
+                            <button type="button" onClick={() => updateChemicalQty(item.id, item.currentQty - 0.5)} className="px-2 py-1 rounded-lg bg-[#18181D] border border-[#24242B] text-xs font-bold">−0.5</button>
+                            <input
+                              type="number"
+                              step="0.05"
+                              defaultValue={item.currentQty}
+                              key={`${item.id}_${item.currentQty}`}
+                              onBlur={e => updateChemicalQty(item.id, e.target.value)}
+                              className="w-16 text-center bg-[#18181D] border border-[#24242B] rounded-lg py-1 text-xs font-bold"
+                            />
+                            <button type="button" onClick={() => updateChemicalQty(item.id, item.currentQty + 1)} className="px-2 py-1 rounded-lg bg-[#18181D] border border-[#24242B] text-xs font-bold">+1</button>
+                          </div>
+                        </div>
+                        <p className="text-[10px] text-zinc-500 mt-2">Plný stav: {item.maxQty} {item.unit} · Upravil: {item.updatedBy || 'Tým'}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'orders' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-white">Evidence klientů & Zakázek</h2>
+                    <p className="text-xs text-zinc-400">Živý seznam zakázek sdílený napříč týmem.</p>
+                  </div>
+                  <button onClick={() => setActiveTab('pricing')} className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#C8A96E] to-[#E2C792] text-black font-bold text-xs">
+                    + Nová zakázka
+                  </button>
+                </div>
+
+                {visibleOrders.length === 0 ? (
+                  <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-10 text-center">
+                    <p className="text-sm font-semibold text-white">Zatím zde nejsou žádné zakázky</p>
+                    <button onClick={() => setActiveTab('pricing')} className="mt-4 px-4 py-2 rounded-xl bg-[#C8A96E] text-black font-bold text-xs">Přejít na Nacenění</button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {visibleOrders.map(ord => (
+                      <div key={ord.id} className="bg-[#111114] border border-[#24242B] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#18181D] text-[#C8A96E]">{ord.orderNumber}</span>
+                            <span className="text-sm font-bold text-white">{ord.clientName}</span>
+                            <span className="text-xs text-zinc-400">· {ord.carModel} ({ord.date})</span>
+                          </div>
+                          <p className="text-xs text-zinc-300">{ord.servicesSummary}</p>
+                          <p className="text-[10px] text-zinc-500">Zapsal: {ord.createdBy} · {ord.paymentMethod}</p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <span className="text-base font-black text-[#C8A96E] mr-1">{Number(ord.totalPrice).toLocaleString('cs-CZ')} Kč</span>
+                          <button
+                            onClick={() => toggleOrderPaid(ord.id)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${ord.paid ? 'bg-emerald-950/60 border-emerald-600 text-emerald-300' : 'bg-amber-950/50 border-amber-700 text-amber-300'}`}
+                          >
+                            {ord.paid ? 'Zaplaceno' : 'Nezaplaceno'}
+                          </button>
+                          <button onClick={() => setPrintDocument({ type: 'order', data: ord })} className="px-3 py-1.5 rounded-xl bg-[#18181D] border border-[#24242B] text-xs text-[#C8A96E] font-semibold">
+                            A4
+                          </button>
+                          <button onClick={() => deleteOrder(ord.id)} className="px-2.5 py-1.5 rounded-xl bg-[#18181D] border border-[#24242B] text-xs text-red-400">
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'team' && activeUserObj?.role === 'founder' && (
+              <div className="bg-[#111114] border border-[#24242B] rounded-2xl p-5 space-y-4">
+                <h2 className="text-base font-bold text-[#C8A96E]">Přístupové účty týmu Carvion Detailing</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {(sharedData.users || DEFAULT_USERS).map(u => (
+                    <div key={u.username} className="p-4 rounded-xl bg-[#18181D] border border-[#24242B] flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-bold text-white">{u.name}</p>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                          Jméno: <span className="text-[#C8A96E] font-mono">{u.username}</span> · Heslo: <span className="text-white font-mono">{u.password}</span>
+                        </p>
+                      </div>
+                      {u.username !== currentUser && (
+                        <button
+                          onClick={() => { savePermanentSession(u.username); setCurrentUser(u.username); }}
+                          className="px-3 py-1.5 rounded-lg bg-[#C8A96E] text-black font-bold text-xs"
+                        >
+                          Přepnout
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </main>
+
+          {isMobileView && (
+            <nav className="fixed bottom-0 inset-x-0 z-30 bg-[#111114]/95 backdrop-blur border-t border-[#24242B] px-2 py-2.5 flex items-center justify-around">
+              {navItems.map(item => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setActiveTab(item.id)}
+                    className={`relative px-3 py-1.5 rounded-xl text-xs font-bold ${active ? 'bg-[#C8A96E] text-black' : 'text-zinc-400'}`}
+                  >
+                    <span>{item.label}</span>
+                    {item.badge > 0 && (
+                      <span className="ml-1 px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px]">{item.badge}</span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
